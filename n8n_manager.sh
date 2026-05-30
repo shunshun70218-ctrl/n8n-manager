@@ -146,7 +146,8 @@ server {
   return 301 https://\$host\$request_uri;
 }
 server {
-  listen 443 ssl http2;
+  listen 443 ssl;
+  http2 on;
   server_name ${FQDN};
   ssl_certificate /etc/nginx/ssl/tls.crt;
   ssl_certificate_key /etc/nginx/ssl/tls.key;
@@ -226,17 +227,18 @@ if [ "$ACTION" = "backup" ]; then
       echo "📦 開始備份 n8n workflows & credentials"
       echo "🕒 時間：$(date +%Y-%m-%d\ %H:%M:%S)"
 
-      # 備份 credentials
+      # 空的類別（全新機常見：有 workflow 但還沒建 credential）不應中止 set -e 腳本
       echo "🔐 備份 credentials..."
-      docker compose exec n8n n8n export:credentials --backup --decrypted --output=/tmp/credentials
-      docker compose cp n8n:/tmp/credentials "$BACKUP_DIR/credentials"
-      docker compose exec n8n rm -rf /tmp/credentials
+      if docker compose exec -T n8n n8n export:credentials --backup --decrypted --output=/tmp/credentials 2>/dev/null \
+         && docker compose cp n8n:/tmp/credentials "$BACKUP_DIR/credentials" 2>/dev/null; then :;
+      else echo "⚠️ 無 credentials 或匯出失敗，略過。"; fi
+      docker compose exec -T n8n rm -rf /tmp/credentials 2>/dev/null || true
 
-      # 備份 workflows
       echo "🧩 備份 workflows..."
-      docker compose exec n8n n8n export:workflow --backup --output=/tmp/workflows
-      docker compose cp n8n:/tmp/workflows "$BACKUP_DIR/workflows"
-      docker compose exec n8n rm -rf /tmp/workflows
+      if docker compose exec -T n8n n8n export:workflow --backup --output=/tmp/workflows 2>/dev/null \
+         && docker compose cp n8n:/tmp/workflows "$BACKUP_DIR/workflows" 2>/dev/null; then :;
+      else echo "⚠️ 無 workflows 或匯出失敗，略過。"; fi
+      docker compose exec -T n8n rm -rf /tmp/workflows 2>/dev/null || true
 
       echo "✅ 備份完成"
       echo "📂 備份路徑：$BACKUP_DIR"

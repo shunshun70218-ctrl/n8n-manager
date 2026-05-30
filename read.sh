@@ -27,23 +27,37 @@ dc() { docker compose "$@"; }
 # 備份
 # ========================================
 do_backup() {
-  local TS BK
+  local TS BK okc okw
   TS="$(date +%Y%m%d-%H%M%S)"
   BK="$N8N_DIR/backup/$TS"
   mkdir -p "$BK"
   echo -e "${CYAN}📦 開始備份（$TS）...${NC}"
+  okc=0; okw=0
 
+  # 空的類別（全新機常見：有 workflow 但還沒建 credential）不應中止整個備份
   echo "🔐 匯出 credentials（解密）..."
-  dc exec -T n8n n8n export:credentials --backup --decrypted --output=/tmp/credentials \
-    && dc cp n8n:/tmp/credentials "$BK/credentials" \
-    && dc exec -T n8n rm -rf /tmp/credentials \
-    || { echo -e "${RED}❌ credentials 匯出失敗${NC}"; return 1; }
+  if dc exec -T n8n n8n export:credentials --backup --decrypted --output=/tmp/credentials 2>/dev/null \
+     && dc cp n8n:/tmp/credentials "$BK/credentials" 2>/dev/null; then
+    okc=1
+  else
+    echo -e "${YELLOW}⚠️ 無 credentials 或匯出失敗，略過。${NC}"
+  fi
+  dc exec -T n8n rm -rf /tmp/credentials 2>/dev/null || true
 
   echo "🧩 匯出 workflows..."
-  dc exec -T n8n n8n export:workflow --backup --output=/tmp/workflows \
-    && dc cp n8n:/tmp/workflows "$BK/workflows" \
-    && dc exec -T n8n rm -rf /tmp/workflows \
-    || { echo -e "${RED}❌ workflows 匯出失敗${NC}"; return 1; }
+  if dc exec -T n8n n8n export:workflow --backup --output=/tmp/workflows 2>/dev/null \
+     && dc cp n8n:/tmp/workflows "$BK/workflows" 2>/dev/null; then
+    okw=1
+  else
+    echo -e "${YELLOW}⚠️ 無 workflows 或匯出失敗，略過。${NC}"
+  fi
+  dc exec -T n8n rm -rf /tmp/workflows 2>/dev/null || true
+
+  if [[ $okc -eq 0 && $okw -eq 0 ]]; then
+    echo -e "${RED}❌ 沒有任何 workflow 或 credential 可備份。${NC}"
+    rmdir "$BK" 2>/dev/null || true
+    return 1
+  fi
 
   local wf cd_
   wf=$(ls -1 "$BK/workflows" 2>/dev/null | wc -l)
@@ -91,22 +105,28 @@ do_restore() {
   read -p "輸入 YES 確認還原: " C
   [[ "$C" != "YES" ]] && { echo "已取消。"; return 0; }
 
+  # 註：docker cp 進容器的檔案屬 root，但 n8n 以 uid 1000 執行，故清理 /tmp
+  # 須以 -u 0（root）刪除；且清理失敗不可讓「已成功的匯入」被誤判為失敗。
   if [[ -d "$BK/credentials" ]]; then
     echo "🔐 匯入 credentials..."
-    dc cp "$BK/credentials" n8n:/tmp/credentials \
-      && dc exec -T n8n n8n import:credentials --separate --input=/tmp/credentials \
-      && dc exec -T n8n rm -rf /tmp/credentials \
-      || { echo -e "${RED}❌ credentials 匯入失敗${NC}"; return 1; }
+    if dc cp "$BK/credentials" n8n:/tmp/credentials \
+       && dc exec -T n8n n8n import:credentials --separate --input=/tmp/credentials; then
+      dc exec -T -u 0 n8n rm -rf /tmp/credentials 2>/dev/null || true
+    else
+      echo -e "${RED}❌ credentials 匯入失敗${NC}"; return 1
+    fi
   else
     echo -e "${YELLOW}（此備份無 credentials，略過）${NC}"
   fi
 
   if [[ -d "$BK/workflows" ]]; then
     echo "🧩 匯入 workflows..."
-    dc cp "$BK/workflows" n8n:/tmp/workflows \
-      && dc exec -T n8n n8n import:workflow --separate --input=/tmp/workflows \
-      && dc exec -T n8n rm -rf /tmp/workflows \
-      || { echo -e "${RED}❌ workflows 匯入失敗${NC}"; return 1; }
+    if dc cp "$BK/workflows" n8n:/tmp/workflows \
+       && dc exec -T n8n n8n import:workflow --separate --input=/tmp/workflows; then
+      dc exec -T -u 0 n8n rm -rf /tmp/workflows 2>/dev/null || true
+    else
+      echo -e "${RED}❌ workflows 匯入失敗${NC}"; return 1
+    fi
   else
     echo -e "${YELLOW}（此備份無 workflows，略過）${NC}"
   fi
