@@ -34,6 +34,23 @@ DB 密碼與 `N8N_ENCRYPTION_KEY` → 產生 docker-compose.yml 與 nginx 設定
 | 4 | ❌ 停止並移除 | `docker compose down -v` + 刪除 `/opt/n8n`（需輸入 YES 確認） |
 | 5 | 💾 備份 / 查詢 | 匯出 workflows + 解密 credentials 到 `/opt/n8n/backup/<時間戳>/`；或列出既有備份 |
 
+## 備份 / 還原工具（read.sh）
+
+`n8n_manager.sh` 選單只能備份，**還原**請用 `read.sh`：
+
+```bash
+sudo bash read.sh
+```
+
+| 選項 | 功能 |
+|------|------|
+| 1 | 📦 立即備份（workflows + 解密 credentials → `/opt/n8n/backup/<時間戳>/`） |
+| 2 | ♻️ 從備份還原（列出備份清單供選號，匯入 workflows + credentials 後重啟 n8n） |
+| 3 | 📂 查詢備份清單（顯示每個備份的 workflow / credential 數量） |
+
+> **還原行為**：credentials 以解密格式備份，匯入時會用「目前這台」的 `N8N_ENCRYPTION_KEY`
+> 重新加密，因此**跨機搬移可正常運作、不需沿用舊金鑰**。同名 workflow/credential 會被更新。
+
 ## 架構與路徑
 
 ```
