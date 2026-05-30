@@ -1,0 +1,19 @@
+# SSL 憑證/私鑰絕不進 git
+*.crt
+*.key
+tls.*
+nginx/ssl/
+
+# n8n 執行期資料與機密
+data/
+db/
+.env
+docker-compose.yml
+
+# 備份（含解密後的 credentials，絕不進 git）
+backup/
+*-backup-*
+*workflow*.tar
+*credentials*
+*.tar
+*.tar.gz
